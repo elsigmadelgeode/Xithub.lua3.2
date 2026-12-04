@@ -1,0 +1,719 @@
+-- Xit Hub - v3.2
+-- Silent Aim + Trackers + ESP + Macro + Dash Glitch (NamelessWare) + Waterwalk
+-- Cierre corregido + optimizaciones
+
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local cam = workspace.CurrentCamera
+local lp = Players.LocalPlayer
+
+-- ============ Estado ============
+local silentOn = false
+local silentPart = "Head"
+local silentFOV = 150
+local silentTargetType = "Player"
+local silentTarget = nil
+local silentCircle = nil
+local hookConn = nil
+local oldNamecall = nil
+local lastTargetUpdate = 0
+local TARGET_UPDATE_INTERVAL = 0.15
+
+local trackerEnabled = false
+local trackerColor = Color3.fromRGB(255, 0, 0)
+local trackerStyle = "Línea + Cuadro"
+local trackerLines = {}
+
+local espEnabled = false
+local espColor = Color3.fromRGB(255, 255, 255)
+local espData = {}
+local espConns = {}
+
+local macroSlots = {}
+local isRunningMacro = false
+local floatingButton = nil
+
+for i = 1, 10 do
+    macroSlots[i] = { WeaponType = "Ninguno", Skill = "Z", Jumps = 0 }
+end
+
+local waterWalkEnabled = true
+local waterWalkPart = nil
+
+-- ============ Dash Glitch (NamelessWare) ============
+local DashGlitch = (function()
+    local module = {}
+    local enabled = false
+    local version = "V1"
+    local cooldown = 1.5
+    local dashLength = 190
+    local speedBoost = 350
+    local airWalkSpeed = 400
+    local tapButton = nil
+    local tapGui = nil
+    local v1Active = false
+    local v2Trigger = false
+    local autoLoop = nil
+    local args = { "TAP", Vector3.new(-1221.487548828125, 69.36107635498047, -566.5001220703125) }
+
+    local function createTapButton()
+        if tapGui then return end
+        local gui = Instance.new("ScreenGui")
+        gui.Name = "XitHub_DashGlitch"
+        gui.ResetOnSpawn = false
+        gui.Parent = lp:WaitForChild("PlayerGui")
+        tapGui = gui
+        local btn = Instance.new("TextButton", gui)
+        btn.Size = UDim2.new(0, 50, 0, 30)
+        btn.Position = UDim2.new(0.02, 0, 0.45, 0)
+        btn.BackgroundColor3 = Color3.fromRGB(50, 100, 200)
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.Text = (version == "V1") and "DASH: OFF" or "TAP"
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 9
+        btn.BorderSizePixel = 0
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+        local dragging, dragStart, startPos
+        btn.InputBegan:Connect(function(i)
+            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+                dragging = true; dragStart = i.Position; startPos = btn.AbsolutePosition
+            end
+        end)
+        UIS.InputChanged:Connect(function(i)
+            if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+                local delta = i.Position - dragStart
+                local vp = cam.ViewportSize
+                btn.Position = UDim2.new(0, math.clamp(startPos.X + delta.X, 0, vp.X - btn.AbsoluteSize.X), 0, math.clamp(startPos.Y + delta.Y, 0, vp.Y - btn.AbsoluteSize.Y))
+            end
+        end)
+        UIS.InputEnded:Connect(function(i)
+            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then dragging = false end
+        end)
+        btn.MouseButton1Click:Connect(function()
+            if version == "V2" then v2Trigger = true
+            elseif version == "V1" then
+                v1Active = not v1Active
+                btn.Text = "DASH: " .. (v1Active and "ON" or "OFF")
+                btn.BackgroundColor3 = v1Active and Color3.fromRGB(0, 200, 100) or Color3.fromRGB(200, 70, 30)
+            end
+        end)
+        tapButton = btn
+    end
+
+    local function destroyTapButton()
+        if tapGui then tapGui:Destroy(); tapGui = nil; tapButton = nil end
+    end
+
+    local function doDashCombo()
+        local char = lp.Character
+        if not char then return end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local tool = char:FindFirstChildOfClass("Tool")
+        if not tool or tool.Name ~= "Skull Guitar" or not hrp or not hum then return end
+        local remote = tool:FindFirstChild("RemoteEvent")
+        if not remote then return end
+        hum.PlatformStand = true
+        hum:ChangeState(Enum.HumanoidStateType.Physics)
+        remote:FireServer(table.unpack(args))
+        char:SetAttribute("DashLength", dashLength)
+        char:SetAttribute("DashLengthAir", dashLength)
+        hrp.AssemblyLinearVelocity = hrp.CFrame.LookVector * speedBoost
+        task.delay(0.2, function()
+            if char then
+                char:SetAttribute("DashLength", 1)
+                char:SetAttribute("DashLengthAir", 1)
+            end
+        end)
+        task.wait(0.25)
+        hum.PlatformStand = false
+        hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+    end
+
+    local function startAuto()
+        if autoLoop then return end
+        autoLoop = task.spawn(function()
+            while enabled and (version == "V1") do
+                if v1Active then
+                    local char = lp.Character
+                    local tool = char and char:FindFirstChildOfClass("Tool")
+                    if tool and tool.Name == "Skull Guitar" then doDashCombo() end
+                end
+                task.wait(cooldown)
+            end
+        end)
+    end
+
+    local function stopAuto()
+        if autoLoop then task.cancel(autoLoop); autoLoop = nil end
+        local char = lp.Character
+        if char then
+            char:SetAttribute("DashLength", 1)
+            char:SetAttribute("DashLengthAir", 1)
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum then hum.PlatformStand = false; hum.WalkSpeed = 16 end
+        end
+    end
+
+    local function v2Watch()
+        task.spawn(function()
+            while enabled and version == "V2" do
+                if v2Trigger then v2Trigger = false; doDashCombo() end
+                task.wait(0.05)
+            end
+        end)
+    end
+
+    function module:SetEnabled(state)
+        if state == enabled then return end
+        enabled = state
+        if state then
+            if version == "V1" then v1Active = false; createTapButton(); startAuto()
+            elseif version == "V2" then createTapButton(); v2Watch() end
+        else
+            stopAuto(); destroyTapButton(); v2Trigger = false; v1Active = false
+        end
+    end
+    function module:SetVersion(v)
+        if v == version then return end
+        local wasEnabled = enabled
+        if wasEnabled then module:SetEnabled(false) end
+        version = v
+        if wasEnabled then module:SetEnabled(true) end
+    end
+    function module:SetCooldown(v) cooldown = v end
+    function module:SetDashLength(v) dashLength = v end
+    function module:SetSpeedBoost(v) speedBoost = v end
+    function module:SetAirWalkSpeed(v) airWalkSpeed = v end
+
+    RunService.Stepped:Connect(function()
+        if not enabled or version ~= "V1" then return end
+        local char = lp.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local tool = char and char:FindFirstChildOfClass("Tool")
+        if hum and tool and tool.Name == "Skull Guitar" then
+            if hum.FloorMaterial == Enum.Material.Air then hum.WalkSpeed = airWalkSpeed
+            else hum.WalkSpeed = 16; hum.PlatformStand = false end
+        elseif hum then hum.WalkSpeed = 16; hum.PlatformStand = false end
+    end)
+
+    return module
+end)()
+
+-- ============ Input ============
+local function sendGameKey(keyName)
+    if not keyName or keyName == "" then return end
+    local keyCode = Enum.KeyCode[keyName]
+    if not keyCode then return end
+    pcall(function()
+        if keypress and keyrelease then
+            keypress(keyCode.Value)
+            task.wait(0.03)
+            keyrelease(keyCode.Value)
+        else
+            local vim = game:GetService("VirtualInputManager")
+            vim:SendKeyEvent(true, keyCode, false, game)
+            task.wait(0.03)
+            vim:SendKeyEvent(false, keyCode, false, game)
+        end
+    end)
+end
+
+-- ============ Silent Aim ============
+local function updateCircle()
+    if not silentCircle then
+        silentCircle = Drawing.new("Circle")
+        silentCircle.Thickness = 1
+        silentCircle.Color = Color3.fromRGB(255, 60, 60)
+        silentCircle.Filled = false
+        silentCircle.Transparency = 0.8
+    end
+    silentCircle.Visible = silentOn
+    if silentOn then
+        silentCircle.Radius = math.min(silentFOV, cam.ViewportSize.X / 2)
+        silentCircle.Position = cam.ViewportSize / 2
+    end
+end
+
+local function getTarget()
+    local best, bestDist = nil, silentFOV
+    local center = cam.ViewportSize / 2
+    if silentTargetType == "Player" then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p == lp then continue end
+            local char = p.Character
+            if not char then continue end
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if not hum or hum.Health <= 0 then continue end
+            local part = char:FindFirstChild(silentPart) or char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+            if not part then continue end
+            local sp, onScreen = cam:WorldToViewportPoint(part.Position)
+            if onScreen then
+                local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                if d < bestDist then bestDist = d; best = { part = part, player = p } end
+            end
+        end
+    else
+        for _, obj in ipairs(workspace:GetDescendants()) do
+            if obj:IsA("Model") and obj ~= lp.Character then
+                local hum = obj:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health > 0 then
+                    local isPlayer = false
+                    for _, p in ipairs(Players:GetPlayers()) do if p.Character == obj then isPlayer = true break end end
+                    if not isPlayer then
+                        local part = obj:FindFirstChild(silentPart) or obj:FindFirstChild("Head") or obj:FindFirstChild("HumanoidRootPart")
+                        if part then
+                            local sp, onScreen = cam:WorldToViewportPoint(part.Position)
+                            if onScreen then
+                                local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                                if d < bestDist then bestDist = d; best = { part = part, player = obj } end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function setupHook()
+    if hookConn then return end
+    local meta = getrawmetatable(game)
+    setreadonly(meta, false)
+    oldNamecall = meta.__namecall
+    hookConn = hookmetamethod(game, "__namecall", function(self, ...)
+        local method = getnamecallmethod()
+        local args = { ... }
+        if not checkcaller() and silentOn and silentTarget and silentTarget.part and silentTarget.part.Parent then
+            local myChar = lp.Character
+            local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+            if myHRP then
+                if method == "Raycast" and self == workspace then
+                    local origin = args[1]
+                    if typeof(origin) == "Vector3" and (origin - myHRP.Position).Magnitude < 100 then
+                        args[2] = (silentTarget.part.Position - origin).Unit * 1000
+                        return oldNamecall(self, table.unpack(args))
+                    end
+                end
+                if method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" then
+                    local ray = args[1]
+                    if typeof(ray) == "Ray" and (ray.Origin - myHRP.Position).Magnitude < 100 then
+                        args[1] = Ray.new(ray.Origin, (silentTarget.part.Position - ray.Origin).Unit * 1000)
+                        return oldNamecall(self, table.unpack(args))
+                    end
+                end
+            end
+        end
+        return oldNamecall(self, ...)
+    end)
+    setreadonly(meta, true)
+end
+
+local function removeHook()
+    if oldNamecall then
+        local meta = getrawmetatable(game)
+        setreadonly(meta, false)
+        meta.__namecall = oldNamecall
+        setreadonly(meta, true)
+        oldNamecall = nil
+    end
+    hookConn = nil
+end
+
+local function setSilentAim(on)
+    silentOn = on
+    if on then setupHook() else silentTarget = nil end
+    updateCircle()
+end
+
+-- ============ Trackers ============
+local function createTracker()
+    local line = Drawing.new("Line")
+    line.Thickness = 2; line.Color = trackerColor; line.Transparency = 1; line.Visible = false
+    local box = Drawing.new("Square")
+    box.Thickness = 1; box.Color = trackerColor; box.Filled = false; box.Transparency = 1; box.Visible = false
+    return { line = line, box = box }
+end
+
+local function updateTrackers()
+    if not trackerEnabled then
+        for _, t in pairs(trackerLines) do
+            if t.line then t.line.Visible = false end
+            if t.box then t.box.Visible = false end
+        end
+        return
+    end
+    for _, t in pairs(trackerLines) do
+        if t.line then t.line.Visible = false end
+        if t.box then t.box.Visible = false end
+    end
+    if silentTarget and silentTarget.part and silentTarget.part.Parent then
+        local part = silentTarget.part
+        local sp, onScreen = cam:WorldToViewportPoint(part.Position)
+        if onScreen then
+            local key = part
+            if not trackerLines[key] then trackerLines[key] = createTracker() end
+            local t = trackerLines[key]
+            if trackerStyle == "Línea + Cuadro" or trackerStyle == "Solo Línea" then
+                t.line.From = cam.ViewportSize / 2
+                t.line.To = Vector2.new(sp.X, sp.Y)
+                t.line.Color = trackerColor
+                t.line.Visible = true
+            end
+            if trackerStyle == "Línea + Cuadro" or trackerStyle == "Solo Cuadro" then
+                local size = 40
+                t.box.Size = Vector2.new(size, size)
+                t.box.Position = Vector2.new(sp.X - size / 2, sp.Y - size / 2)
+                t.box.Color = trackerColor
+                t.box.Visible = true
+            end
+        end
+    end
+end
+
+local function setTrackers(on)
+    trackerEnabled = on
+    if not on then
+        for _, t in pairs(trackerLines) do
+            if t.line then t.line.Visible = false end
+            if t.box then t.box.Visible = false end
+        end
+    end
+end
+
+-- ============ ESP ============
+local function addESP(player)
+    if player == lp or espData[player] then return end
+    local char = player.Character
+    if not char then return end
+    local head = char:FindFirstChild("Head")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not head or not hum or hum.Health <= 0 then return end
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "hub_esp_name"; bb.Adornee = head; bb.Size = UDim2.new(0, 200, 0, 24)
+    bb.StudsOffset = Vector3.new(0, 2.2, 0); bb.AlwaysOnTop = true; bb.LightInfluence = 0; bb.MaxDistance = 1000; bb.Parent = head
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 1, 0); label.BackgroundTransparency = 1; label.Text = player.Name
+    label.TextColor3 = espColor; label.TextStrokeTransparency = 0.4; label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    label.TextSize = 14; label.Font = Enum.Font.GothamBold; label.TextXAlignment = Enum.TextXAlignment.Center; label.Parent = bb
+    espData[player] = { bb = bb, label = label }
+end
+
+local function delESP(player)
+    local d = espData[player]
+    if not d then return end
+    if d.bb then d.bb:Destroy() end
+    espData[player] = nil
+end
+
+local function setESP(on)
+    espEnabled = on
+    if on then
+        for _, p in ipairs(Players:GetPlayers()) do addESP(p) end
+        table.insert(espConns, Players.PlayerAdded:Connect(function(p)
+            p.CharacterAdded:Connect(function()
+                task.wait(1)
+                if espEnabled then addESP(p) end
+            end)
+        end))
+        table.insert(espConns, Players.PlayerRemoving:Connect(delESP))
+    else
+        for _, p in ipairs(Players:GetPlayers()) do delESP(p) end
+        for _, c in ipairs(espConns) do if c and typeof(c) == "RBXScriptConnection" then pcall(function() c:Disconnect() end) end end
+        espConns = {}
+    end
+end
+
+local function setESPColor(c)
+    espColor = c
+    for _, d in pairs(espData) do if d.label then d.label.TextColor3 = c end end
+end
+
+-- ============ Macro ============
+local function equipWeaponByType(weaponType)
+    if weaponType == "Ninguno" then return true end
+    local char = lp.Character
+    if not char then return false end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return false end
+    local sources = {lp.Backpack, char}
+    for _, source in ipairs(sources) do
+        if source then
+            for _, tool in ipairs(source:GetChildren()) do
+                if tool:IsA("Tool") and tool.ToolTip == weaponType then
+                    if tool.Parent == char then return true end
+                    hum:EquipTool(tool)
+                    task.wait(0.08)
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function doJumps(count)
+    local char = lp.Character
+    if not char then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    for i = 1, count do
+        if hum:GetState() ~= Enum.HumanoidStateType.Jumping and hum:GetState() ~= Enum.HumanoidStateType.Freefall then
+            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+        task.wait(0.15)
+    end
+end
+
+local function runMacro()
+    if isRunningMacro then return end
+    isRunningMacro = true
+    task.spawn(function()
+        for i = 1, 10 do
+            local slot = macroSlots[i]
+            if slot then
+                if slot.WeaponType ~= "Ninguno" then
+                    if equipWeaponByType(slot.WeaponType) then
+                        sendGameKey(slot.Skill)
+                        task.wait(0.15)
+                    end
+                end
+                if slot.Jumps and slot.Jumps > 0 then
+                    doJumps(slot.Jumps)
+                    task.wait(0.12)
+                end
+            end
+        end
+        isRunningMacro = false
+    end)
+end
+
+local function makeDraggableButton(gui, text, strokeColor, onTap)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.fromOffset(56, 56)
+    btn.Position = UDim2.new(0.8, 0, 0.5, 0)
+    btn.BackgroundColor3 = Color3.fromRGB(40, 40, 45)
+    btn.Text = text; btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextSize = 28; btn.Font = Enum.Font.GothamBold; btn.AutoButtonColor = false; btn.Active = true; btn.Parent = gui
+    local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(1, 0); corner.Parent = btn
+    local stroke = Instance.new("UIStroke"); stroke.Color = strokeColor; stroke.Thickness = 1.5; stroke.Parent = btn
+    local dragging, dragStart, startPos, moved = false, nil, nil, false
+    btn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            dragging = true; moved = false; dragStart = input.Position; startPos = btn.Position
+        end
+    end)
+    UIS.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+            local delta = input.Position - dragStart
+            if delta.Magnitude > 8 then
+                moved = true
+                btn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            end
+        end
+    end)
+    UIS.InputEnded:Connect(function(input)
+        if (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1) and dragging then
+            dragging = false
+            if not moved and onTap then task.spawn(onTap) end
+        end
+    end)
+    return btn
+end
+
+local function createFloatingButton()
+    if floatingButton then floatingButton:Destroy() end
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "XitHub_MacroButton"
+    gui.ResetOnSpawn = false
+    gui.Parent = lp:WaitForChild("PlayerGui")
+    makeDraggableButton(gui, "+", Color3.fromRGB(255, 60, 60), function()
+        if not isRunningMacro then runMacro() end
+    end)
+    floatingButton = gui
+end
+
+-- ============ Waterwalk ============
+local function updateWaterWalk()
+    if not waterWalkEnabled then
+        if waterWalkPart then waterWalkPart:Destroy(); waterWalkPart = nil end
+        return
+    end
+    local char = lp.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum then return end
+    local isNearWater = (hrp.Position.Y < 5) or (hrp.Position.Y < 10 and hrp.Velocity.Y < -5)
+    if isNearWater then
+        if not waterWalkPart then
+            waterWalkPart = Instance.new("Part")
+            waterWalkPart.Name = "XitHub_WaterWalk"
+            waterWalkPart.Anchored = true; waterWalkPart.CanCollide = true
+            waterWalkPart.Size = Vector3.new(10, 1, 10); waterWalkPart.Transparency = 1; waterWalkPart.Parent = workspace
+        end
+        waterWalkPart.Position = Vector3.new(hrp.Position.X, math.max(hrp.Position.Y - 3.5, 2), hrp.Position.Z)
+    else
+        if waterWalkPart then waterWalkPart.Parent = nil end
+    end
+end
+
+RunService.Heartbeat:Connect(function() pcall(updateWaterWalk) end)
+
+-- ============ Loops ============
+RunService.RenderStepped:Connect(function()
+    local now = os.clock()
+    if silentOn and (now - lastTargetUpdate) >= TARGET_UPDATE_INTERVAL then
+        lastTargetUpdate = now
+        silentTarget = getTarget()
+    end
+    if silentOn and silentCircle then
+        silentCircle.Position = cam.ViewportSize / 2
+        silentCircle.Radius = math.min(silentFOV, cam.ViewportSize.X / 2)
+    end
+    updateTrackers()
+end)
+
+-- ============ UI ============
+local win = Rayfield:CreateWindow({
+    Name = "Xit Hub",
+    LoadingTitle = "Cargando Xit Hub...",
+    LoadingSubtitle = "v3.2",
+    Theme = "Default",
+    ConfigurationSaving = { Enabled = true, FolderName = "XitHub", FileName = "Config" },
+})
+
+-- Pestaña 1: Silent Aim
+local aimTab = win:CreateTab("Silent Aim", 4483362458)
+aimTab:CreateToggle({ Name = "Silent Aim", CurrentValue = false, Flag = "SilentToggle", Callback = setSilentAim })
+aimTab:CreateSlider({
+    Name = "FOV Radius", Range = {50, 8000}, Increment = 50, Suffix = "px",
+    CurrentValue = 150, Flag = "SilentFOV",
+    Callback = function(v) silentFOV = v; if silentCircle then silentCircle.Radius = math.min(v, cam.ViewportSize.X / 2) end end,
+})
+aimTab:CreateDropdown({
+    Name = "Tipo de objetivo", Options = {"Player", "NPC"},
+    CurrentOption = "Player", Flag = "SilentTargetType",
+    Callback = function(opt) silentTargetType = opt; silentTarget = nil; Rayfield:Notify({ Title = "Silent Aim", Content = "Objetivo: " .. opt, Duration = 2 }) end,
+})
+aimTab:CreateDropdown({
+    Name = "Parte objetivo", Options = {"Head", "HumanoidRootPart", "UpperTorso"},
+    CurrentOption = "Head", Flag = "SilentPart",
+    Callback = function(opt) silentPart = opt end,
+})
+aimTab:CreateSection("Trackers")
+aimTab:CreateToggle({ Name = "Activar Trackers", CurrentValue = false, Flag = "TrackerToggle", Callback = setTrackers })
+aimTab:CreateColorPicker({
+    Name = "Color del Tracker", Color = trackerColor, Flag = "TrackerColor",
+    Callback = function(c) trackerColor = c; for _, t in pairs(trackerLines) do if t.line then t.line.Color = c end; if t.box then t.box.Color = c end end end,
+})
+aimTab:CreateDropdown({
+    Name = "Estilo del Tracker", Options = {"Línea + Cuadro", "Solo Línea", "Solo Cuadro"},
+    CurrentOption = "Línea + Cuadro", Flag = "TrackerStyle",
+    Callback = function(opt) trackerStyle = opt end,
+})
+
+-- Pestaña 2: Visual
+local visTab = win:CreateTab("Visual", 4483362458)
+visTab:CreateToggle({ Name = "ESP (solo nombre)", CurrentValue = false, Flag = "ESPToggle", Callback = setESP })
+visTab:CreateColorPicker({ Name = "Color del nombre", Color = espColor, Flag = "ESPColor", Callback = setESPColor })
+
+-- Pestaña 3: Movimiento
+local moveTab = win:CreateTab("Movimiento", 4483362458)
+moveTab:CreateToggle({
+    Name = "Waterwalk", CurrentValue = true, Flag = "WaterWalkToggle",
+    Callback = function(v) waterWalkEnabled = v; if not v and waterWalkPart then waterWalkPart:Destroy(); waterWalkPart = nil end end,
+})
+
+-- Pestaña 4: Macro
+local macroTab = win:CreateTab("Macro", 4483362458)
+macroTab:CreateSection("Configurar Slots")
+for i = 1, 10 do
+    macroTab:CreateDropdown({
+        Name = "Slot " .. i .. " - Arma", Options = {"Ninguno", "Melee", "Sword", "Gun", "Blox Fruit"},
+        CurrentOption = "Ninguno", Flag = "MacroWeapon_" .. i,
+        Callback = function(opt) macroSlots[i].WeaponType = opt end,
+    })
+    macroTab:CreateDropdown({
+        Name = "Slot " .. i .. " - Habilidad", Options = {"Z", "X", "C", "V", "F"},
+        CurrentOption = "Z", Flag = "MacroSkill_" .. i,
+        Callback = function(opt) macroSlots[i].Skill = opt end,
+    })
+    macroTab:CreateSlider({
+        Name = "Slot " .. i .. " - Saltos", Range = {0, 5}, Increment = 1, Suffix = " saltos",
+        CurrentValue = 0, Flag = "MacroJumps_" .. i,
+        Callback = function(v) macroSlots[i].Jumps = v end,
+    })
+end
+macroTab:CreateSection("Acciones")
+macroTab:CreateButton({ Name = "Crear Macro (botón flotante)", Callback = function() createFloatingButton(); Rayfield:Notify({ Title = "Macro", Content = "Botón + creado.", Duration = 3 }) end })
+macroTab:CreateButton({ Name = "Eliminar Botón Flotante", Callback = function() if floatingButton then floatingButton:Destroy(); floatingButton = nil end end })
+
+-- Pestaña 5: Glitches
+local glitchTab = win:CreateTab("Glitches", 4483362458)
+glitchTab:CreateSection("Dash Glitch (Skull Guitar)")
+glitchTab:CreateToggle({
+    Name = "Activar Dash Glitch", CurrentValue = false, Flag = "DashGlitchToggle",
+    Callback = function(v) DashGlitch:SetEnabled(v) end,
+})
+glitchTab:CreateDropdown({
+    Name = "Versión", Options = {"V1 (Auto)", "V2 (Manual)"}, CurrentOption = "V1 (Auto)", Flag = "DashGlitchVersion",
+    Callback = function(opt) DashGlitch:SetVersion(opt:sub(1,2)) end,
+})
+glitchTab:CreateSlider({
+    Name = "Cooldown (s)", Range = {0.5, 5}, Increment = 0.1, Suffix = "s",
+    CurrentValue = 1.5, Flag = "DashGlitchCooldown",
+    Callback = function(v) DashGlitch:SetCooldown(v) end,
+})
+glitchTab:CreateSlider({
+    Name = "DashLength", Range = {50, 500}, Increment = 10, Suffix = "",
+    CurrentValue = 190, Flag = "DashGlitchDashLength",
+    Callback = function(v) DashGlitch:SetDashLength(v) end,
+})
+glitchTab:CreateSlider({
+    Name = "SpeedBoost", Range = {100, 1000}, Increment = 50, Suffix = "",
+    CurrentValue = 350, Flag = "DashGlitchSpeedBoost",
+    Callback = function(v) DashGlitch:SetSpeedBoost(v) end,
+})
+glitchTab:CreateSlider({
+    Name = "AirWalkSpeed", Range = {100, 800}, Increment = 50, Suffix = "",
+    CurrentValue = 400, Flag = "DashGlitchAirWalk",
+    Callback = function(v) DashGlitch:SetAirWalkSpeed(v) end,
+})
+
+Rayfield:LoadConfiguration()
+
+-- ============ Limpieza ============
+local function cleanup()
+    pcall(setSilentAim, false)
+    pcall(setTrackers, false)
+    pcall(setESP, false)
+    pcall(removeHook)
+    if silentCircle then pcall(function() silentCircle:Remove() end); silentCircle = nil end
+    for _, t in pairs(trackerLines) do
+        if t.line then pcall(function() t.line:Remove() end) end
+        if t.box then pcall(function() t.box:Remove() end) end
+    end
+    trackerLines = {}
+    if floatingButton then pcall(function() floatingButton:Destroy() end); floatingButton = nil end
+    pcall(function() DashGlitch:SetEnabled(false) end)
+    if waterWalkPart then pcall(function() waterWalkPart:Destroy() end); waterWalkPart = nil end
+end
+
+-- Conectar cleanup al cerrar Rayfield (si está disponible)
+if Rayfield.OnClose then
+    pcall(function()
+        Rayfield.OnClose:Connect(cleanup)
+    end)
+end
+
+-- Cleanup al cerrar el juego
+game:BindToClose(function()
+    pcall(cleanup)
+end)
+
+print("[Xit Hub] Cargado correctamente v3.2")
